@@ -75,6 +75,11 @@ node's IPs are on this server.
   `/etc/va-agent/node.env`, then `sudo systemctl restart va-node`.
 - **Firewall port 4000**: the agent listens on it on every address.
 
+**One-time code**: `VA_API_URL=https://… INSTALL_CODE=… make install` asks nothing. The
+code (from the mothership's `POST /auth/node_install`) stands for the account, the node, the
+NATS address and the `va.yaml`; no login is kept on the server. The FreeSWITCH password
+is read from its own `event_socket.conf.xml`.
+
 **Unattended** (no questions): set the answers in the environment.
 ```sh
 VA_API_URL=https://… VA_API_USER=… VA_API_PASSWORD=… NODE_NAME=tel1 NATS_TOKEN=… SECRET_KEY=… make install

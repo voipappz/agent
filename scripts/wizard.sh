@@ -4,6 +4,7 @@
 # Each answer can come from the environment instead (unattended / CI):
 #   VA_API_URL  VA_API_USER  VA_API_PASSWORD  NODE_NAME  NATS_URL  NATS_TOKEN  SECRET_KEY  FREESWITCH_PASSWORD
 #   NODE_UUID (instead of NODE_NAME)
+#   INSTALL_CODE (from the admin, once: instead of the account, node, NATS and SECRET_KEY)
 #   FREESWITCH_ESL (host:port, default 127.0.0.1:8021)
 #   LISTEN_ONLY (yes or no, default yes)
 #   ANY_IP=yes (the node's addresses are not on this server, and that is right)
@@ -92,11 +93,46 @@ until why=$(esl "$ESL" 2>&1); do
 done
 say "  FreeSWITCH answers at $ESL"
 
+# FSPW: the given password, or FreeSWITCH's own (its config, its default), or asked for
+fs_password() {
+  [ -z "${FSPW:-}" ] || return 0
+  FSPW=${FREESWITCH_PASSWORD:-}
+  if [ -z "$FSPW" ]; then
+    for f in /etc/freeswitch /usr/local/freeswitch/conf /opt/freeswitch/conf /usr/local/freeswitch/etc/freeswitch; do
+      f=$f/autoload_configs/event_socket.conf.xml
+      p=$($SUDO sed -n 's/.*name="password" *value="\([^"$]*\)".*/\1/p' "$f" 2>/dev/null | tail -1) || p=""
+      if [ -n "$p" ] && esl "$ESL" "$p" >/dev/null 2>&1; then FSPW=$p; say "  FreeSWITCH password: from $f"; return 0; fi
+    done
+    if esl "$ESL" ClueCon >/dev/null 2>&1; then FSPW=ClueCon; say "  FreeSWITCH password: its default"; return 0; fi
+    ask "FreeSWITCH ESL password" "ClueCon" silent; FSPW=$REPLY
+  fi
+  why=$(esl "$ESL" "$FSPW" 2>&1) || die "$why"
+  say "  FreeSWITCH accepted the password"
+}
+
 step "1/5  Mothership"
 API=${VA_API_URL:-}; [ -n "$API" ] || { ask "Mothership URL" "$DEFAULT_API"; API=$REPLY; }
 API=${API%/}
 case "$API" in https://*|http://127.0.0.1*|http://localhost*) ;; *) die "the mothership URL must be https://" ;; esac
 
+# INSTALL_CODE: the admin's one-time code stands for the account, the node, the
+# broker and the va.yaml. FreeSWITCH is checked first, so a code is not spent on
+# a server that cannot be installed.
+if [ -n "${INSTALL_CODE:-}" ]; then
+step "2/5  Install code"
+fs_password
+got=$(printf 'code=%s' "$INSTALL_CODE" | curl -fsS --data @- "$API/auth/node_install" 2>/dev/null) \
+  || die "$API did not accept the install code: it works once, for 15 minutes. Copy a new command from the admin (Nodes, Install agent); nothing was installed"
+field() { printf '%s' "$got" | python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+NAME=$(field name); uuid=$(field uuid); yaml=$(field va_yaml); NATS_URL=$(field nats_url)
+[ -n "$NATS_URL" ] || die "$API gave no NATS address; nothing was installed"
+API_USER="" API_PASS="" LISTEN_ONLY=${LISTEN_ONLY:-yes}
+# Only browsers that connect straight to this agent need the mothership's key.
+# It stays there: this one is local, so such browsers are refused.
+SECRET_KEY=${SECRET_KEY:-$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')}
+NATS_TOKEN=${NATS_TOKEN-}
+say "  node: $NAME"
+else
 step "2/5  Account"
 API_USER=${VA_API_USER:-}; while [ -z "$API_USER" ]; do ask "Account email"; API_USER=$REPLY; done
 API_PASS=${VA_API_PASSWORD:-}; while [ -z "$API_PASS" ]; do ask "Account password (hidden)" "" silent; API_PASS=$REPLY; done
@@ -130,9 +166,10 @@ fi
 count=$(printf '%s\n' "$names" | grep -cxF "$NAME" || true)
 [ "$count" = 1 ] || die "need exactly one node named \"$NAME\" at $API (found $count)"
 say "  node: $NAME"
-# The node's own addresses, from its va.yaml: is one of them on this server?
 uuid=$(printf '%s' "$nodes" | python3 -c 'import json,sys; print(next(n["uuid"] for n in json.load(sys.stdin) if n.get("name") == sys.argv[1]))' "$NAME")
 yaml=$(curl_auth | curl -fsS -K - -H 'Accept: application/yaml' "$API/api/customers/va_yaml/$uuid") || die "cannot read the va.yaml of $NAME"
+fi
+# The node's own addresses, from its va.yaml: is one of them on this server?
 ips=$(printf '%s\n' "$yaml" | sed -n '/^nodes:/,/^[a-z]*_*[a-z]*:/p' | sed -n "s/^ *ip_address_[a-z]*: *//p" | tr -d "\"'" | sort -u | tr '\n' ' ')
 if ! python3 - $ips <<'PY'
 import socket, sys
@@ -163,9 +200,7 @@ case "$NATS" in *://*@*) ;; *)
     NATS="${NATS%%://*}://default:$TOK@${NATS#*://}"
   fi ;;
 esac
-FSPW=${FREESWITCH_PASSWORD:-}; [ -n "$FSPW" ] || { ask "FreeSWITCH ESL password" "ClueCon" silent; FSPW=$REPLY; }
-why=$(esl "$ESL" "$FSPW" 2>&1) || die "$why"
-say "  FreeSWITCH accepted the password"
+fs_password
 LISTEN=${LISTEN_ONLY:-}; [ -n "$LISTEN" ] || { ask "Listen only? no = VoipAppz may also make, transfer and end calls" "yes"; LISTEN=$REPLY; }
 case "$LISTEN" in [Nn]|[Nn][Oo]|0) LISTEN=0 ;; *) LISTEN=1 ;; esac
 
@@ -190,7 +225,7 @@ VA_FREESWITCH_LISTEN_ONLY=$LISTEN
 SECRET_KEY=$SKEY
 ENV
 $SUDO chmod 600 "$ETC/node.env"
-$SUDO va-agent-fetch-config
+if [ -n "${INSTALL_CODE:-}" ]; then printf '%s\n' "$yaml" | $SUDO va-agent-fetch-config "$uuid"; else $SUDO va-agent-fetch-config; fi
 
 step "Checking"
 i=0; while [ $i -lt 30 ]; do curl -fsS localhost:4000/health >/dev/null 2>&1 && break; i=$((i+1)); sleep 1; done
