@@ -79,6 +79,12 @@ node's IPs are on this server.
 ```sh
 VA_API_URL=https://… VA_API_USER=… VA_API_PASSWORD=… NODE_NAME=tel1 NATS_TOKEN=… SECRET_KEY=… make install
 ```
+
+`NODE_UUID=…` works instead of `NODE_NAME`. To keep the answers in a file, write one
+`KEY='value'` per line (single quotes), `chmod 600` it, then:
+```sh
+set -a; . /root/va.env; set +a; make install && rm /root/va.env
+```
 FreeSWITCH elsewhere than `127.0.0.1:8021`: `FREESWITCH_ESL=host:port`; its password: `FREESWITCH_PASSWORD`. To allow commands: `LISTEN_ONLY=no`.
 
 ## Good to know

@@ -49,10 +49,15 @@ jobs:
           # another server's node: refused, its addresses are not on this machine
           if NODE_NAME=other-node make install; then exit 1; fi
           # on a terminal, Enter at the node question picks nothing
-          if printf '\n\n\n' | NODE_NAME= script -qec 'make install' /dev/null | tee /tmp/tty.log; then :; fi
+          if printf '\n\n\n' | NODE_NAME= NODE_UUID= script -qec 'make install' /dev/null | tee /tmp/tty.log; then :; fi
           grep -q 'no node chosen' /tmp/tty.log
+          # a uuid the mothership does not have: refused
+          if NODE_NAME= NODE_UUID=00000000-0000-4000-8000-0000000000ff make install; then exit 1; fi
           test ! -e /usr/local/bin/va-agent
-          make install
+          # every answer from a settings file, the node by its uuid (README, Unattended)
+          printf "%s='%s'\n" VA_API_URL "$VA_API_URL" VA_API_USER "$VA_API_USER" VA_API_PASSWORD "$VA_API_PASSWORD" \
+            NODE_UUID "$NODE_UUID" NATS_URL "$NATS_URL" SECRET_KEY "$SECRET_KEY" > /tmp/va.env
+          env -i PATH="$PATH" HOME="$HOME" sh -c 'set -a; . /tmp/va.env; set +a; make install'
 
       - name: The old service is stopped and stays off
         run: |

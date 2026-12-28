@@ -3,6 +3,7 @@
 #
 # Each answer can come from the environment instead (unattended / CI):
 #   VA_API_URL  VA_API_USER  VA_API_PASSWORD  NODE_NAME  NATS_URL  NATS_TOKEN  SECRET_KEY  FREESWITCH_PASSWORD
+#   NODE_UUID (instead of NODE_NAME)
 #   FREESWITCH_ESL (host:port, default 127.0.0.1:8021)
 #   LISTEN_ONLY (yes or no, default yes)
 #   ANY_IP=yes (the node's addresses are not on this server, and that is right)
@@ -107,6 +108,10 @@ say "  logged in"
 
 step "3/5  This node"
 NAME=${NODE_NAME:-}
+if [ -z "$NAME" ] && [ -n "${NODE_UUID:-}" ]; then
+  NAME=$(printf '%s' "$nodes" | python3 -c 'import json,sys; print(next((n.get("name") or "" for n in json.load(sys.stdin) if n["uuid"] == sys.argv[1]), ""))' "$NODE_UUID")
+  [ -n "$NAME" ] || die "no node with uuid $NODE_UUID at $API; nothing was installed"
+fi
 if [ -z "$NAME" ]; then
   printf '%s\n' "$names" | awk '{ printf "    %d) %s\n", NR, $0 }' > /dev/tty
   # No default but the node named after this server: Enter must not pick another.
