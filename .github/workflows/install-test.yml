@@ -38,7 +38,11 @@ jobs:
           NODE_NAME: ci-node
           NATS_URL: nats://127.0.0.1:4222
           SECRET_KEY: ci-secret-key-0123456789abcdef0123456789abcdef
-        run: make install
+        run: |
+          # a wrong FreeSWITCH password stops it before anything is installed
+          if FREESWITCH_PASSWORD=wrong make install; then exit 1; fi
+          test ! -e /usr/local/bin/va-agent
+          make install
 
       - name: The node was found by name and its va.yaml fetched
         run: |

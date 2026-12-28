@@ -31,6 +31,7 @@ It asks five things and does the rest:
                       NATS URL [https://switch.voipappz.io/nats]: ← Enter
                       NATS token (hidden; Enter if none):
                       FreeSWITCH ESL password [ClueCon]:           ← Enter
+                      Listen only? … [yes]:                        ← Enter
 5/5  Mothership secret
                       SECRET_KEY (hidden):                         ← from the mothership's .env
 Installing … Checking  /health: OK
@@ -53,10 +54,31 @@ That is all. Everyday commands:
 | `make rollback` | back to the old `va-agent` service |
 | `make uninstall` | remove it |
 
+## Install on a remote server that already runs FreeSWITCH
+
+From your own computer, with ssh access to the server (root, or a user with
+sudo). It needs `make`, `curl` and `python3` on the server.
+```sh
+make remote HOST=root@server              # the same wizard, on that server
+make remote HOST=root@server DO=status    # or logs, config, update, uninstall
+```
+Before it installs anything it checks that FreeSWITCH answers and accepts the
+password (`event_socket.conf.xml`), and that port 4000 is free.
+
+- **FreeSWITCH only.** Asterisk is not supported: the wizard says so and stops.
+- **FreeSWITCH's configuration is not changed.** The agent logs in to its Event
+  Socket and listens to call events.
+- **It only listens**, unless you answer `no` to "Listen only?". Then whoever can
+  publish to the node's subjects on your NATS can run FreeSWITCH commands
+  through it. To change it later: `VA_FREESWITCH_LISTEN_ONLY` (`1` or `0`) in
+  `/etc/va-agent/node.env`, then `sudo systemctl restart va-node`.
+- **Firewall port 4000**: the agent listens on it on every address.
+
 **Unattended** (no questions): set the answers in the environment.
 ```sh
 VA_API_URL=https://… VA_API_USER=… VA_API_PASSWORD=… NODE_NAME=tel1 NATS_TOKEN=… SECRET_KEY=… make install
 ```
+FreeSWITCH elsewhere than `127.0.0.1:8021`: `FREESWITCH_ESL=host:port`; its password: `FREESWITCH_PASSWORD`. To allow commands: `LISTEN_ONLY=no`.
 
 ## Good to know
 - Replacing the old `va-agent` (`/opt/event`): the install stops and disables

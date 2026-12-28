@@ -11,6 +11,9 @@ help: ## This list
 install: ## The wizard: mothership, account, node, NATS, secret -> installed and running
 	@sh scripts/wizard.sh
 
+remote: ## On another server, over ssh: make remote HOST=root@server [DO=status|logs|update|uninstall]
+	@HOST='$(HOST)' DO='$(DO)' sh scripts/remote.sh
+
 status: ## Is it running, and healthy?
 	@systemctl --no-pager status va-node | head -5 || true
 	@printf 'health: '; curl -fsS localhost:4000/health || printf 'not answering'; echo
@@ -32,4 +35,4 @@ uninstall: ## Remove the agent (keeps /etc/va-agent)
 	@$(SUDO) rm -f /etc/systemd/system/va-node.service /usr/local/bin/va-agent /usr/local/bin/va-agent-fetch-config
 	@$(SUDO) systemctl daemon-reload; echo "removed (settings kept in /etc/va-agent)"
 
-.PHONY: help install status logs config update rollback uninstall
+.PHONY: help install remote status logs config update rollback uninstall

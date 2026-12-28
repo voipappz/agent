@@ -3,6 +3,8 @@
 #
 # Each answer can come from the environment instead (unattended / CI):
 #   VA_API_URL  VA_API_USER  VA_API_PASSWORD  NODE_NAME  NATS_URL  NATS_TOKEN  SECRET_KEY  FREESWITCH_PASSWORD
+#   FREESWITCH_ESL (host:port, default 127.0.0.1:8021)
+#   LISTEN_ONLY (yes or no, default yes)
 # With no terminal (unattended), defaults are taken without asking.
 set -eu
 umask 077
@@ -37,7 +39,55 @@ ask() {
 literal() { case "$2" in *'"'*|*"'"*|*'\\'*|' '*|*' ') die "$1 cannot contain quotes, a backslash, or leading/trailing spaces" ;; esac; }
 curl_auth() { printf 'user = "%s:%s"\n' "$(printf '%s' "$API_USER" | sed 's/["\\]/\\&/g')" "$(printf '%s' "$API_PASS" | sed 's/["\\]/\\&/g')"; }
 
+# esl host:port [password]: does FreeSWITCH answer there, and accept the password?
+esl() {
+  ESL_PW=${2:-} python3 - "$1" <<'PY'
+import os, socket, sys
+host, _, port = sys.argv[1].rpartition(":")
+pw = os.environ["ESL_PW"]
+try:
+    s = socket.create_connection((host, int(port)), 5); f = s.makefile("rb")
+    def reply():
+        head = b""
+        while True:
+            line = f.readline()
+            if not line.strip():
+                return head.decode(errors="replace")
+            head += line
+    first = reply()
+    if "rude-rejection" in first:
+        sys.exit("FreeSWITCH refuses this server (apply-inbound-acl in event_socket.conf.xml)")
+    if "auth/request" not in first:
+        sys.exit("what answers at %s is not FreeSWITCH" % sys.argv[1])
+    if pw:
+        s.sendall(b"auth " + pw.encode() + b"\n\n")
+        if "+OK" not in reply():
+            sys.exit("FreeSWITCH refused the ESL password (event_socket.conf.xml)")
+except (OSError, ValueError) as e:
+    sys.exit("no FreeSWITCH Event Socket at %s (%s)" % (sys.argv[1], e))
+PY
+}
+
 printf '\n\033[1mVoipAppz agent\033[0m\n'
+
+step "This server"
+case "$(uname -sm)" in "Linux x86_64") ;; *) die "Linux x86_64 only (this is $(uname -sm))" ;; esac
+for c in curl python3 systemctl; do command -v $c >/dev/null || die "this server needs $c"; done
+# The agent cannot start with such a link (Crystal reads the zone's name as "/UTC").
+case "$(readlink /etc/localtime || true)" in */zoneinfo//*)
+  die "the timezone link has a double slash, which stops the agent. Fix it, then run this again:
+  ${SUDO:+sudo }ln -sfn $(readlink /etc/localtime | sed 's#//*#/#g') /etc/localtime" ;; esac
+systemctl is-active va-node >/dev/null 2>&1 || ! python3 -c 'import socket; socket.create_connection(("127.0.0.1", 4000), 2)' 2>/dev/null \
+  || die "port 4000 is already in use on this server, and the agent needs it"
+ESL=${FREESWITCH_ESL:-127.0.0.1:8021}
+until why=$(esl "$ESL" 2>&1); do
+  say "  $why"
+  if command -v asterisk >/dev/null || pgrep -x asterisk >/dev/null 2>&1; then say "  Asterisk is on this server: the agent works with FreeSWITCH only."; fi
+  has_tty && [ -z "${FREESWITCH_ESL:-}" ] || die "nothing was installed"
+  ask "FreeSWITCH ESL address, host:port (Enter to stop)"; ESL=$REPLY
+  [ -n "$ESL" ] || die "nothing was installed"
+done
+say "  FreeSWITCH answers at $ESL"
 
 step "1/5  Mothership"
 API=${VA_API_URL:-}; [ -n "$API" ] || { ask "Mothership URL" "$DEFAULT_API"; API=$REPLY; }
@@ -82,6 +132,10 @@ case "$NATS" in *://*@*) ;; *)
   fi ;;
 esac
 FSPW=${FREESWITCH_PASSWORD:-}; [ -n "$FSPW" ] || { ask "FreeSWITCH ESL password" "ClueCon" silent; FSPW=$REPLY; }
+why=$(esl "$ESL" "$FSPW" 2>&1) || die "$why"
+say "  FreeSWITCH accepted the password"
+LISTEN=${LISTEN_ONLY:-}; [ -n "$LISTEN" ] || { ask "Listen only? no = VoipAppz may also make, transfer and end calls" "yes"; LISTEN=$REPLY; }
+case "$LISTEN" in [Nn]|[Nn][Oo]|0) LISTEN=0 ;; *) LISTEN=1 ;; esac
 
 step "5/5  Mothership secret"
 say "  The mothership's SECRET_KEY (its .env): the agent verifies agents' tokens with it."
@@ -97,9 +151,10 @@ VA_API_USER=$API_USER
 VA_API_PASSWORD=$API_PASS
 NATS_URL=$NATS
 API_URL=$API
-FREESWITCH_HOST=127.0.0.1
-FREESWITCH_PORT=8021
+FREESWITCH_HOST=${ESL%:*}
+FREESWITCH_PORT=${ESL##*:}
 FREESWITCH_PASSWORD=$FSPW
+VA_FREESWITCH_LISTEN_ONLY=$LISTEN
 SECRET_KEY=$SKEY
 ENV
 $SUDO chmod 600 "$ETC/node.env"
@@ -107,10 +162,16 @@ $SUDO va-agent-fetch-config
 
 step "Checking"
 i=0; while [ $i -lt 30 ]; do curl -fsS localhost:4000/health >/dev/null 2>&1 && break; i=$((i+1)); sleep 1; done
-curl -fsS localhost:4000/health >/dev/null 2>&1 || die "the agent is not answering /health after 30s: make logs"
+curl -fsS localhost:4000/health >/dev/null 2>&1 || {
+  $SUDO journalctl -u va-node -n 20 --no-pager || true
+  die "the agent is not answering /health after 30s; its last log lines are above"; }
 say "  /health: OK"
+nats() { curl -fsS localhost:4000/metrics/nats | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("last_error") or ""); sys.exit(not d["connected"])'; }
+i=0; until why=$(nats); do i=$((i+1)); [ $i -lt 15 ] || die "installed and running, but not connected to NATS (URL or token wrong?): $why"; sleep 1; done
+say "  NATS: connected"
 
 printf '\n\033[1mVoipAppz agent installed\033[0m\n'
 say "  node:     $NAME"
+if [ "$LISTEN" = 1 ]; then say "  access:   listens only"; else say "  access:   listens and sends commands"; fi
 say "  settings: $ETC/node.env"
 say "  service:  va-node   (make status, make logs)"

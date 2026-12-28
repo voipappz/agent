@@ -78,6 +78,7 @@ SECRET_KEY=REPLACE_WITH_MOTHERSHIP_SECRET_KEY
 # FREESWITCH_HOST=127.0.0.1
 # FREESWITCH_PORT=8021
 # FREESWITCH_PASSWORD=ClueCon
+# VA_FREESWITCH_LISTEN_ONLY=1    refuse commands that act on FreeSWITCH
 ENV
   say "  wrote $ETC/node.env (fill it in)"
 else
@@ -91,6 +92,7 @@ if ! $SUDO test -f "$ETC/agent.env"; then
 VA_PATH=/etc/va-agent/va.yaml
 PORT=4000
 VA_KAMAILIO=off
+HEP_LISTEN_ADDR=127.0.0.1:9060
 LICENSE_JWT_SECRET=$(rnd)
 LICENSE_ENCRYPTION_KEY=$(rnd)
 GEN
