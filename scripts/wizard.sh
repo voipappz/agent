@@ -78,7 +78,8 @@ for c in curl python3 systemctl; do command -v $c >/dev/null || die "this server
 case "$(readlink /etc/localtime || true)" in */zoneinfo//*)
   die "the timezone link has a double slash, which stops the agent. Fix it, then run this again:
   ${SUDO:+sudo }ln -sfn $(readlink /etc/localtime | sed 's#//*#/#g') /etc/localtime" ;; esac
-systemctl is-active va-node >/dev/null 2>&1 || ! python3 -c 'import socket; socket.create_connection(("127.0.0.1", 4000), 2)' 2>/dev/null \
+# held by this agent, or by the old va-agent service that the install replaces: fine
+systemctl is-active va-node >/dev/null 2>&1 || systemctl is-active va-agent >/dev/null 2>&1 || ! python3 -c 'import socket; socket.create_connection(("127.0.0.1", 4000), 2)' 2>/dev/null \
   || die "port 4000 is already in use on this server, and the agent needs it"
 ESL=${FREESWITCH_ESL:-127.0.0.1:8021}
 until why=$(esl "$ESL" 2>&1); do
