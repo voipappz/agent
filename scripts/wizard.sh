@@ -5,6 +5,7 @@
 #   VA_API_URL  VA_API_USER  VA_API_PASSWORD  NODE_NAME  NATS_URL  NATS_TOKEN  SECRET_KEY  FREESWITCH_PASSWORD
 #   FREESWITCH_ESL (host:port, default 127.0.0.1:8021)
 #   LISTEN_ONLY (yes or no, default yes)
+#   ANY_IP=yes (the node's addresses are not on this server, and that is right)
 # With no terminal (unattended), defaults are taken without asking.
 set -eu
 umask 077
@@ -107,15 +108,40 @@ step "3/5  This node"
 NAME=${NODE_NAME:-}
 if [ -z "$NAME" ]; then
   printf '%s\n' "$names" | awk '{ printf "    %d) %s\n", NR, $0 }' > /dev/tty
-  ask "Which node is this box" "1"
-  case "$REPLY" in
-    *[!0-9]*) NAME=$REPLY ;;
-    *) NAME=$(printf '%s\n' "$names" | sed -n "${REPLY}p") ;;
-  esac
+  # No default but the node named after this server: Enter must not pick another.
+  me=$(uname -n); me=$(printf '%s\n' "$names" | grep -xF "${me%%.*}" | head -1 || true)
+  for _ in 1 2 3; do
+    ask "Which node is this box (number or name)" "$me"
+    case "$REPLY" in
+      ''|0*) ;;
+      *[!0-9]*) NAME=$REPLY ;;
+      *) NAME=$(printf '%s\n' "$names" | sed -n "${REPLY}p") ;;
+    esac
+    [ -z "$NAME" ] || break
+  done
+  [ -n "$NAME" ] || die "no node chosen; nothing was installed"
 fi
 count=$(printf '%s\n' "$names" | grep -cxF "$NAME" || true)
 [ "$count" = 1 ] || die "need exactly one node named \"$NAME\" at $API (found $count)"
 say "  node: $NAME"
+# The node's own addresses, from its va.yaml: is one of them on this server?
+uuid=$(printf '%s' "$nodes" | python3 -c 'import json,sys; print(next(n["uuid"] for n in json.load(sys.stdin) if n.get("name") == sys.argv[1]))' "$NAME")
+yaml=$(curl_auth | curl -fsS -K - -H 'Accept: application/yaml' "$API/api/customers/va_yaml/$uuid") || die "cannot read the va.yaml of $NAME"
+ips=$(printf '%s\n' "$yaml" | sed -n '/^nodes:/,/^[a-z]*_*[a-z]*:/p' | sed -n "s/^ *ip_address_[a-z]*: *//p" | tr -d "\"'" | sort -u | tr '\n' ' ')
+if ! python3 - $ips <<'PY'
+import socket, sys
+def here(ip):  # only an address of this server can be bound
+    try:
+        socket.socket(socket.AF_INET6 if ":" in ip else socket.AF_INET).bind((ip, 0)); return True
+    except OSError:
+        return False
+sys.exit(not any(map(here, sys.argv[1:])))
+PY
+then
+  say "  Is this the right node? Its addresses (${ips:-none set}) are not on this server."
+  OK=${ANY_IP:-}; [ -n "$OK" ] || ! has_tty || { ask "Install it as $NAME anyway? yes or no" "no"; OK=$REPLY; }
+  case "$OK" in [Yy]|[Yy][Ee][Ss]) ;; *) die "nothing was installed (fix the node's IPs in the mothership, choose another node, or ANY_IP=yes)" ;; esac
+fi
 
 step "4/5  NATS and FreeSWITCH"
 host=${API#*://}; host=${host%%/*}; host=${host%%:*}

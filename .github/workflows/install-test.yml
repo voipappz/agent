@@ -41,6 +41,11 @@ jobs:
         run: |
           # a wrong FreeSWITCH password stops it before anything is installed
           if FREESWITCH_PASSWORD=wrong make install; then exit 1; fi
+          # another server's node: refused, its addresses are not on this machine
+          if NODE_NAME=other-node make install; then exit 1; fi
+          # on a terminal, Enter at the node question picks nothing
+          if printf '\n\n\n' | NODE_NAME= script -qec 'make install' /dev/null | tee /tmp/tty.log; then :; fi
+          grep -q 'no node chosen' /tmp/tty.log
           test ! -e /usr/local/bin/va-agent
           make install
 

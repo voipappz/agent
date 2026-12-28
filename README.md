@@ -26,7 +26,7 @@ It asks five things and does the rest:
                       Account password (hidden):
 3/5  This node          1) Staging
                         2) tel1
-                      Which node is this box [1]: 2
+                      Which node is this box (number or name): 2
 4/5  NATS and FreeSWITCH
                       NATS URL [https://switch.voipappz.io/nats]: ← Enter
                       NATS token (hidden; Enter if none):
@@ -63,7 +63,8 @@ make remote HOST=root@server              # the same wizard, on that server
 make remote HOST=root@server DO=status    # or logs, config, update, uninstall
 ```
 Before it installs anything it checks that FreeSWITCH answers and accepts the
-password (`event_socket.conf.xml`), and that port 4000 is free.
+password (`event_socket.conf.xml`), that port 4000 is free, and that the chosen
+node's IPs are on this server.
 
 - **FreeSWITCH only.** Asterisk is not supported: the wizard says so and stops.
 - **FreeSWITCH's configuration is not changed.** The agent logs in to its Event
