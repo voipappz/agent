@@ -30,6 +30,11 @@ jobs:
           python3 test/fake-esl.py ClueCon 8021 &
           sleep 1
 
+      - name: An old va-agent service, holding port 4000 (the install replaces it)
+        run: |
+          printf '[Service]\nExecStart=/usr/bin/python3 -m http.server 4000\n[Install]\nWantedBy=multi-user.target\n' | sudo tee /etc/systemd/system/va-agent.service
+          sudo systemctl enable --now va-agent
+
       - name: make install (the wizard, answered by the environment as an unattended install is)
         env:
           VA_API_URL: http://127.0.0.1:8080
@@ -41,8 +46,23 @@ jobs:
         run: |
           # a wrong FreeSWITCH password stops it before anything is installed
           if FREESWITCH_PASSWORD=wrong make install; then exit 1; fi
+          # another server's node: refused, its addresses are not on this machine
+          if NODE_NAME=other-node make install; then exit 1; fi
+          # on a terminal, Enter at the node question picks nothing
+          if printf '\n\n\n' | NODE_NAME= NODE_UUID= script -qec 'make install' /dev/null | tee /tmp/tty.log; then :; fi
+          grep -q 'no node chosen' /tmp/tty.log
+          # a uuid the mothership does not have: refused
+          if NODE_NAME= NODE_UUID=00000000-0000-4000-8000-0000000000ff make install; then exit 1; fi
           test ! -e /usr/local/bin/va-agent
-          make install
+          # every answer from a settings file, the node by its uuid (README, Unattended)
+          printf "%s='%s'\n" VA_API_URL "$VA_API_URL" VA_API_USER "$VA_API_USER" VA_API_PASSWORD "$VA_API_PASSWORD" \
+            NODE_UUID "$NODE_UUID" NATS_URL "$NATS_URL" SECRET_KEY "$SECRET_KEY" > /tmp/va.env
+          env -i PATH="$PATH" HOME="$HOME" sh -c 'set -a; . /tmp/va.env; set +a; make install'
+
+      - name: The old service is stopped and stays off
+        run: |
+          ! systemctl is-active va-agent
+          ! systemctl is-enabled va-agent
 
       - name: The node was found by name and its va.yaml fetched
         run: |

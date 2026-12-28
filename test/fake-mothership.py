@@ -21,6 +21,8 @@ sip_interfaces:
     port_internal: '5070'
     port_external: '5090'
 """
+# another server's node: its address (TEST-NET) is never on this machine
+OTHER = "00000000-0000-4000-8000-0000000000aa"
 GOOD = "Basic " + base64.b64encode(f"{USER}:{PASS}".encode()).decode()
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -32,6 +34,9 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "application/json")
         elif self.path == f"/api/customers/va_yaml/{UUID}":
             b = YAML.encode(); self.send_response(200); self.send_header("Content-Type", "application/yaml")
+        elif self.path == f"/api/customers/va_yaml/{OTHER}":
+            b = YAML.replace(UUID, OTHER).replace("ci-node", "other-node").replace("127.0.0.1", "192.0.2.10").encode()
+            self.send_response(200); self.send_header("Content-Type", "application/yaml")
         else:
             b = b'{"id":"not_found"}'; self.send_response(404)
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
