@@ -145,7 +145,7 @@ then
 fi
 
 step "4/5  NATS and FreeSWITCH"
-host=${API#*://}; host=${host%%/*}; host=${host%%:*}
+host=${API#*://}; host=${host%%/*}
 # The broker, derived from the mothership as voipappz/installer does: NATS over
 # WebSocket at <mothership>/nats, its token as the URL's credential.
 scheme=${API%%://*}
