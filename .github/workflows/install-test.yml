@@ -83,6 +83,25 @@ jobs:
           systemctl is-active va-node
           echo "va-agent installed, configured, connected to NATS and FreeSWITCH, healthy"
 
+      - name: Again with only a one-time code, as the admin's Install agent command does
+        env:
+          VA_API_URL: http://127.0.0.1:8080
+        run: |
+          unset NODE_UUID
+          before=$(systemctl show -p MainPID va-node)
+          if INSTALL_CODE=wrong make install; then exit 1; fi
+          [ "$before" = "$(systemctl show -p MainPID va-node)" ]   # a refused code touches nothing
+          INSTALL_CODE=ci-install-code make install
+          [ "$before" != "$(systemctl show -p MainPID va-node)" ]
+          curl -fsS localhost:4000/metrics/nats | grep -Eq '"connected": *true'
+          # no login on the server, and not the mothership's key
+          sudo grep -qx 'VA_API_USER=' /etc/va-agent/node.env
+          sudo grep -qx 'VA_API_PASSWORD=' /etc/va-agent/node.env
+          sudo grep -Eq '^SECRET_KEY=[0-9a-f]{64}$' /etc/va-agent/node.env
+          if INSTALL_CODE=ci-install-code make install; then exit 1; fi   # used
+          if make config; then exit 1; fi                                # says to copy a new command
+          systemctl is-active va-node
+
       - name: The service log, on failure
         if: failure()
         run: sudo journalctl -u va-node --no-pager | tail -80

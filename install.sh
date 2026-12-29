@@ -111,6 +111,11 @@ if grep -Eq '^[A-Z_]+=.*REPLACE_WITH' "$ETC/node.env"; then
   echo "fill in $ETC/node.env first:"; grep -En '^[A-Z_]+=.*REPLACE_WITH' "$ETC/node.env"; exit 1
 fi
 NAME=$(get NODE_NAME); API=$(get API_URL); API=${API:-https://switch.voipappz.io}; API=${API%/}
+if [ -n "${1:-}" ]; then
+  # an install code brought the uuid, and the va.yaml on stdin
+  uuid=$1; cat > "$ETC/va.yaml.new"
+else
+[ -n "$(get VA_API_USER)" ] || { echo "installed with a one-time code: to fetch the config again, copy a new command from the admin (Nodes, Install agent)"; exit 1; }
 auth() { printf 'user = "%s:%s"\n' "$(get VA_API_USER | sed 's/["\\]/\\&/g')" "$(get VA_API_PASSWORD | sed 's/["\\]/\\&/g')"; }
 
 # the node's uuid, by its name: exactly one node may carry it
@@ -125,6 +130,7 @@ print(hits[0])' "$NAME") || { echo "need exactly one node named \"$NAME\" at $AP
 
 # its va.yaml
 auth | curl -fsS -K - -H 'Accept: application/yaml' "$API/api/customers/va_yaml/$uuid" -o "$ETC/va.yaml.new"
+fi
 grep -q "$uuid" "$ETC/va.yaml.new" || { echo "va.yaml does not name $uuid"; rm -f "$ETC/va.yaml.new"; exit 1; }
 mv "$ETC/va.yaml.new" "$ETC/va.yaml"
 
