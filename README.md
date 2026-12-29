@@ -4,6 +4,39 @@ The va-crystal node as **one binary**, next to an existing FreeSWITCH: it sends
 FreeSWITCH's events to NATS, serves FreeSWITCH's configuration, and reports to
 the mothership.
 
+## Quick install (listen only)
+
+On the FreeSWITCH server, as root. It needs only `curl` and `python3`: no `git`, no `make`.
+
+**Before:** the node exists in the admin (Nodes), with this server's IP in its SIP interfaces.
+
+**1. Download**
+```sh
+cd /root && curl -fsSL https://github.com/voipappz/agent/archive/refs/heads/main.tar.gz | tar xz && cd agent-main
+```
+
+**2. Fill in your three values, and paste**
+```sh
+export VA_API_URL=https://YOUR-ADMIN-ADDRESS
+export NODE_UUID=YOUR-NODE-UUID
+export NATS_URL=nats://YOUR-NATS-ADDRESS:4222
+```
+
+**3. Install** (asks for your admin email and password, and the NATS token: Enter if none)
+```sh
+SECRET_KEY=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n') LISTEN_ONLY=yes sh scripts/wizard.sh
+```
+It ends with `NATS: connected` and `VoipAppz agent installed`.
+
+**4. Remove your email and password from the server** (the agent runs without them)
+```sh
+sed -i 's/^VA_API_USER=.*/VA_API_USER=/; s/^VA_API_PASSWORD=.*/VA_API_PASSWORD=/' /etc/va-agent/node.env
+```
+After the node changes in the admin, run steps 2 to 4 again.
+
+The random `SECRET_KEY` is enough to collect events. Browsers that connect straight
+to this agent need the mothership's own key: use the full install below.
+
 ## Install, step by step
 
 **Before:** the node exists in the mothership (admin → Nodes → New), and you
